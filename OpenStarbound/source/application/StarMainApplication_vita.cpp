@@ -493,11 +493,24 @@ private:
     emitButton(SCE_CTRL_START, Key::Escape, ControllerButton::Start);
     emitButton(SCE_CTRL_SELECT, Key::Tab, ControllerButton::Back);
 
-    // Shoulders and stick clicks: controller events only.
+    // Shoulders and stick clicks.
     emitButton(SCE_CTRL_L1, Maybe<Key>(), ControllerButton::LeftShoulder);
     emitButton(SCE_CTRL_R1, Maybe<Key>(), ControllerButton::RightShoulder);
     emitButton(SCE_CTRL_L3, Maybe<Key>(), ControllerButton::LeftStick);
     emitButton(SCE_CTRL_R3, Maybe<Key>(), ControllerButton::RightStick);
+
+    // Vita-friendly mouse buttons: R1/R trigger = left click, L1/L trigger = right click.
+    auto emitMouseButton = [&](bool pressedNow, bool& prev, MouseButton button) {
+      if (pressedNow != prev) {
+        prev = pressedNow;
+        if (pressedNow)
+          inputEvents.append(MouseButtonDownEvent{button, m_cursorPos});
+        else
+          inputEvents.append(MouseButtonUpEvent{button, m_cursorPos});
+      }
+    };
+    emitMouseButton((buttons & (SCE_CTRL_R1 | SCE_CTRL_RTRIGGER)) != 0, m_prevMouseLeft, MouseButton::Left);
+    emitMouseButton((buttons & (SCE_CTRL_L1 | SCE_CTRL_LTRIGGER)) != 0, m_prevMouseRight, MouseButton::Right);
 
     m_prevButtons = buttons;
 
@@ -512,6 +525,19 @@ private:
     // Triggers are digital on the Vita; report them as axes.
     emitTriggerAxis(inputEvents, ControllerAxis::TriggerLeft, ctrl.buttons & SCE_CTRL_LTRIGGER, m_prevTriggerLeft);
     emitTriggerAxis(inputEvents, ControllerAxis::TriggerRight, ctrl.buttons & SCE_CTRL_RTRIGGER, m_prevTriggerRight);
+
+    // Right stick also drives a virtual cursor for menus/aiming.
+    if (std::abs(m_prevRightX) > 0.001f || std::abs(m_prevRightY) > 0.001f) {
+      float speed = 10.0f;
+      Vec2F next = m_cursorPos + Vec2F(m_prevRightX * speed, -m_prevRightY * speed);
+      next[0] = clamp(next[0], 0.0f, (float)VitaScreenSize[0] - 1.0f);
+      next[1] = clamp(next[1], 0.0f, (float)VitaScreenSize[1] - 1.0f);
+      if (next != m_cursorPos) {
+        auto delta = next - m_cursorPos;
+        m_cursorPos = next;
+        inputEvents.append(MouseMoveEvent{delta, m_cursorPos});
+      }
+    }
   }
 
   void emitStickAxis(List<InputEvent>& inputEvents, ControllerAxis axis, uint8_t raw, uint8_t& prevRaw, float& prevValue) {
@@ -551,9 +577,12 @@ private:
 
       if (!m_touchActive) {
         m_touchActive = true;
+        m_cursorPos = position;
         inputEvents.append(MouseButtonDownEvent{MouseButton::Left, position});
       } else {
-        inputEvents.append(MouseMoveEvent{position - m_touchPosition, position});
+        auto delta = position - m_touchPosition;
+        m_cursorPos = position;
+        inputEvents.append(MouseMoveEvent{delta, position});
       }
 
       m_touchPosition = position;
@@ -583,6 +612,11 @@ private:
 
   bool m_touchActive = false;
   Vec2F m_touchPosition;
+
+  // Virtual cursor driven by right stick / touch for Vita gamepad play.
+  Vec2F m_cursorPos = Vec2F(VitaScreenSize[0] / 2.0f, VitaScreenSize[1] / 2.0f);
+  bool m_prevMouseLeft = false;
+  bool m_prevMouseRight = false;
 
   Vec2U m_windowSize = VitaScreenSize;
   WindowMode m_windowMode = WindowMode::Fullscreen;
