@@ -407,6 +407,10 @@ template <typename ElementT, size_t SectorSize>
 template <typename Function>
 bool SectorArray2D<ElementT, SectorSize>::evalColumnsPrivPar(
     size_t minX, size_t minY, size_t width, size_t height, Function&& function, bool evalEmpty) {
+#ifdef STAR_SYSTEM_VITA
+  // Vita's worker pool / threading can deadlock on small systems; tile ranges are small enough to evaluate serially.
+  return evalColumnsPriv(minX, minY, width, height, std::forward<Function>(function), evalEmpty);
+#else
   if (width == 0 || height == 0)
     return true;
 
@@ -472,6 +476,7 @@ bool SectorArray2D<ElementT, SectorSize>::evalColumnsPrivPar(
   }
 
   return true;
+#endif
 }
 
 template <typename ElementT, size_t SectorSize>
