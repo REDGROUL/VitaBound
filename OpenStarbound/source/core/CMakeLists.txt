@@ -59,6 +59,7 @@ SET (star_core_HEADERS
     StarLexicalCast.hpp
     StarLine.hpp
     StarList.hpp
+    StarHangWatchdog.hpp
     StarListener.hpp
     StarLockFile.hpp
     StarLogging.hpp
@@ -168,6 +169,7 @@ SET (star_core_SOURCES
     StarJsonRpc.cpp
     StarFormattedJson.cpp
     StarLexicalCast.cpp
+    StarHangWatchdog.cpp
     StarListener.cpp
     StarLogging.cpp
     StarLua.cpp

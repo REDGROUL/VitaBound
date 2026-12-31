@@ -1,4 +1,5 @@
 #include "StarWorldClient.hpp"
+#include "StarHangWatchdog.hpp"
 #include "StarAssets.hpp"
 #include "StarIterator.hpp"
 #include "StarLogging.hpp"
@@ -561,6 +562,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
       m_worldDimLevel = 1.0f;
   }
 
+  HangWatchdog::stage("worldClient render: light sources");
   List<LightSource> renderLightSources;
   m_previewTiles.clear();
 
@@ -581,6 +583,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
   renderData.tileMinPosition = tileRange.min();
 
   if (!m_fullBright) {
+    HangWatchdog::stage("worldClient render: lock lightMapPrep");
     {
       MutexLocker m_prepLocker(m_lightMapPrepMutex);
       m_pendingLights = std::move(renderLightSources);
@@ -589,11 +592,14 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
       m_pendingLightReady = true;
     } //Kae: Padded by one to fix light spread issues at the edges of the frame.
 
+    HangWatchdog::stage("worldClient render: lighting");
     if (m_asyncLighting)
       m_lightingCond.signal();
     else
       lightingCalc();
   }
+
+  HangWatchdog::stage("worldClient render: entities");
 
   float pulseAmount = Root::singleton().assets()->json("/highlights.config:interactivePulseAmount").toFloat();
   float pulseRate = Root::singleton().assets()->json("/highlights.config:interactivePulseRate").toFloat();
@@ -620,6 +626,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
 
       ClientRenderCallback renderCallback;
 
+      HangWatchdog::setEntity(entity->entityId(), EntityTypeNames.getRight(entity->entityType()).utf8Ptr());
       try { entity->render(&renderCallback); }
       catch (StarException const& e) {
         if (entity->isMaster()) // this is YOUR problem!!
@@ -684,7 +691,9 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
     }, [](EntityPtr const& a, EntityPtr const& b) {
       return a->entityId() < b->entityId();
     });
+  HangWatchdog::setEntity(0, "");
 
+  HangWatchdog::stage("worldClient render: tiles");
   m_tileArray->tileEachTo(renderData.tiles, tileRange, [&](RenderTile& renderTile, Vec2I const&, ClientTile const& clientTile) {
       renderTile.foreground = clientTile.foreground;
       renderTile.foregroundMod = clientTile.foregroundMod;
@@ -759,6 +768,7 @@ void WorldClient::render(WorldRenderData& renderData, unsigned bufferTiles) {
   renderData.particles = &m_particles->particles();
   LogMap::set("client_render_particle_count", renderData.particles->size());
 
+  HangWatchdog::stage("worldClient render: sky/parallax");
   renderData.skyRenderData = m_sky->renderData();
 
   auto environmentBiome = mainEnvironmentBiome();
@@ -939,6 +949,7 @@ void WorldClient::setCollisionDebug(bool collisionDebug) {
 }
 
 void WorldClient::handleIncomingPackets(List<PacketPtr> const& packets) {
+  HangStage hangStage("worldClient: handleIncomingPackets");
   auto& root = Root::singleton();
   auto materialDatabase = root.materialDatabase();
   auto itemDatabase = root.itemDatabase();
@@ -1364,12 +1375,15 @@ void WorldClient::update(float dt) {
       return false;
     });
 
+  HangWatchdog::stage("worldClient: timers");
   for (auto const& action : triggeredActions)
     action(this);
 
+  HangWatchdog::stage("worldClient: entity updates");
   List<EntityId> toRemove;
   List<EntityId> clientPresenceEntities;
   m_entityMap->updateAllEntities([&](EntityPtr const& entity) {
+      HangWatchdog::setEntity(entity->entityId(), EntityTypeNames.getRight(entity->entityType()).utf8Ptr());
       try { entity->update(dt, m_currentStep); }
       catch (StarException const& e) {
         if (entity->isMaster()) // this is YOUR problem!!
@@ -1393,6 +1407,8 @@ void WorldClient::update(float dt) {
     }, [](EntityPtr const& a, EntityPtr const& b) {
       return a->entityType() < b->entityType();
     });
+  HangWatchdog::setEntity(0, "");
+  HangWatchdog::stage("worldClient: after entity updates");
   
   if (m_headless) {
     if (m_entityMap->size() > 0) {
@@ -1435,16 +1451,20 @@ void WorldClient::update(float dt) {
   
   m_clientState.setClientPresenceEntities(std::move(clientPresenceEntities));
 
+  HangWatchdog::stage("worldClient: world scripts");
   for (auto& pair : m_scriptContexts)
     pair.second->update(pair.second->updateDt(dt));
 
+  HangWatchdog::stage("worldClient: damage");
   m_damageManager->update(dt);
   handleDamageNotifications();
 
+  HangWatchdog::stage("worldClient: sky/weather");
   m_sky->update(dt);
 
   m_weather.update(dt);
 
+  HangWatchdog::stage("worldClient: player/particles/audio");
   if (!m_headless) {
     if (!m_mainPlayer->isDead()) {
       // Clear m_requestedDrops every so often in case of entity id reuse or
@@ -1531,6 +1551,7 @@ void WorldClient::update(float dt) {
     }
   }
 
+  HangWatchdog::stage("worldClient: queueUpdatePackets");
   queueUpdatePackets(m_entityUpdateTimer.wrapTick(dt));
 
   if ((!m_clientState.netCompatibilityRules().isLegacy() && m_currentStep % 3 == 0) || m_pingTime.isNothing()) {
@@ -1540,6 +1561,7 @@ void WorldClient::update(float dt) {
 
   LogMap::set(strf("client_{}_ping",m_subWorldId), m_latency);
 
+  HangWatchdog::stage("worldClient: sectors");
   // Remove active sectors that are outside of the current monitoring region
   Set<ClientTileSectorArray::Sector> neededSectors;
   auto monitoredRegions = m_clientState.monitoringRegions([this](EntityId entityId) -> Maybe<RectI> {

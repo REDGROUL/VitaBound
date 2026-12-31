@@ -1,4 +1,5 @@
 #include "StarAssets.hpp"
+#include "StarHangWatchdog.hpp"
 #include "StarAssetPath.hpp"
 #include "StarFile.hpp"
 #include "StarTime.hpp"
@@ -1058,8 +1059,12 @@ shared_ptr<Assets::AssetData> Assets::getAsset(AssetId const& id) const {
     } else {
       // Try to load the asset in-thread, if we cannot, then the asset has been
       // queued so wait for a worker thread to finish it.
-      if (!doLoad(id))
+      if (!doLoad(id)) {
+        HangStage hangStage("assets: waiting for worker");
+        HangWatchdog::setDetail(id.path.basePath.utf8());
         m_assetsDone.wait(m_assetsMutex);
+        HangWatchdog::setDetail({});
+      }
     }
   }
 }

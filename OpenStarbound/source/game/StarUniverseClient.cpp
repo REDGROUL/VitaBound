@@ -1,4 +1,5 @@
 #include "StarUniverseClient.hpp"
+#include "StarHangWatchdog.hpp"
 #include "StarLexicalCast.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarLogging.hpp"
@@ -320,8 +321,10 @@ void UniverseClient::update(float dt) {
     }
   }
 
+  HangWatchdog::stage("universeClient: receive");
   m_connection->receive();
   try {
+    HangWatchdog::stage("universeClient: handlePackets");
     handlePackets(m_connection->pull());
   }
   catch (StarException const& e) {
@@ -339,7 +342,9 @@ void UniverseClient::update(float dt) {
   m_statistics->update();
 
   if (!*m_pause) {
+    HangWatchdog::stage("universeClient: worldClient update");
     m_worldClient->update(dt);
+    HangWatchdog::stage("universeClient: scripts");
     for (auto& p : m_scriptContexts)
       p.second->update();
   }
@@ -353,6 +358,7 @@ void UniverseClient::update(float dt) {
     action(this);
   }
   
+  HangWatchdog::stage("universeClient: push packets");
   m_connection->push(m_worldClient->getOutgoingPackets());
   if (m_connection->packetSocket().netRules().version() >= 16) {
     for (auto& p : m_subWorldThreads) {
@@ -386,10 +392,12 @@ void UniverseClient::update(float dt) {
       keeper.fail("Message not handled by universe");
   }
 
+  HangWatchdog::stage("universeClient: systemWorldClient");
   if (!*m_pause)
     m_systemWorldClient->update(dt);
   m_connection->push(m_systemWorldClient->pullOutgoingPackets());
 
+  HangWatchdog::stage("universeClient: teamClient");
   m_teamClient->update();
   for (auto& result : m_teamClient->pullInviteResults()) {
     String printout;
