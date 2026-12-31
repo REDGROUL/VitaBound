@@ -1,5 +1,6 @@
 #include "StarMainApplication.hpp"
 #include "StarLogging.hpp"
+#include "StarHangWatchdog.hpp"
 #include "StarSignalHandler.hpp"
 #include "StarTickRateMonitor.hpp"
 #include "StarThread.hpp"
@@ -161,25 +162,34 @@ public:
       m_renderTicker.reset();
 
       bool quit = false;
+      HangWatchdog::start();
       while (true) {
+        HangWatchdog::stage("loop: processEvents");
         for (auto const& event : processEvents())
           m_application->processInput(event);
 
+        HangWatchdog::stage("loop: platformServices");
         if (m_platformServices)
           m_platformServices->update();
 
         int updatesBehind = max<int>(round(m_updateTicker.ticksBehind()), 1);
         updatesBehind = min<int>(updatesBehind, m_maxFrameSkip + 1);
         for (int i = 0; i < updatesBehind; ++i) {
+          HangWatchdog::stage("loop: update");
           m_application->update();
           m_updateRate = m_updateTicker.tick();
         }
 
+        HangWatchdog::stage("loop: startFrame");
         m_renderer->startFrame();
+        HangWatchdog::stage("loop: render");
         m_application->render();
+        HangWatchdog::stage("loop: finishFrame");
         m_renderer->finishFrame();
 
+        HangWatchdog::stage("loop: vglSwapBuffers");
         vglSwapBuffers(GL_FALSE);
+        HangWatchdog::stage("loop: frame done");
         m_renderRate = m_renderTicker.tick();
 
         if (m_quitRequested) {
@@ -198,9 +208,11 @@ public:
         }
 
         int64_t spareMilliseconds = round(m_updateTicker.spareTime() * 1000);
+        HangWatchdog::stage("loop: sleep");
         if (spareMilliseconds > 0)
           Thread::sleepPrecise(spareMilliseconds);
       }
+      HangWatchdog::stop();
     } catch (std::exception const& e) {
       Logger::error("Application: exception thrown!");
       fatalException(e, true);

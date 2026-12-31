@@ -1,4 +1,5 @@
 #include "StarClientApplication.hpp"
+#include "StarHangWatchdog.hpp"
 #include "StarConfiguration.hpp"
 #include "StarJsonExtra.hpp"
 #include "StarFile.hpp"
@@ -490,13 +491,17 @@ void ClientApplication::render() {
       auto totalStart = Time::monotonicMicroseconds();
       renderer->switchEffectConfig("world");
       auto clientStart = totalStart;
+      HangWatchdog::stage("render: worldClient render");
       worldClient->render(m_renderData, TilePainter::BorderTileSize);
       LogMap::set("client_render_world_client", strf(u8"{:05d}\u00b5s", Time::monotonicMicroseconds() - clientStart));
 
       auto paintStart = Time::monotonicMicroseconds();
+      HangWatchdog::stage("render: worldPainter render");
       m_worldPainter->render(m_renderData, [&]() -> bool {
+        HangStage stage("render: waitForLighting");
         return worldClient->waitForLighting(&m_renderData);
       });
+      HangWatchdog::stage("render: post process");
       LogMap::set("client_render_world_painter", strf(u8"{:05d}\u00b5s", Time::monotonicMicroseconds() - paintStart));
       LogMap::set("client_render_world_total", strf(u8"{:05d}\u00b5s", Time::monotonicMicroseconds() - totalStart));
       
@@ -515,8 +520,10 @@ void ClientApplication::render() {
     }
     renderer->switchEffectConfig("interface");
     auto start = Time::monotonicMicroseconds();
+    HangWatchdog::stage("render: interface");
     m_mainInterface->renderInWorldElements();
     m_mainInterface->render();
+    HangWatchdog::stage("render: cinematic");
     m_cinematicOverlay->render();
     LogMap::set("client_render_interface", strf(u8"{:05d}\u00b5s", Time::monotonicMicroseconds() - start));
   }
@@ -1271,13 +1278,17 @@ void ClientApplication::updateRunning(float dt) {
     if (checkDisconnection())
       return;
 
+    HangWatchdog::stage("client: mainInterface preUpdate");
     m_mainInterface->preUpdate(dt);
+    HangWatchdog::stage("client: universeClient update");
     m_universeClient->update(dt);
+    HangWatchdog::stage("client: after universeClient update");
 
     if (checkDisconnection())
       return;
 
     if (worldClient) {
+      HangWatchdog::stage("client: worldPainter update");
       m_worldPainter->update(dt);
       auto& broadcastCallback = worldClient->broadcastCallback();
       if (!broadcastCallback) {
@@ -1313,11 +1324,17 @@ void ClientApplication::updateRunning(float dt) {
       }
       worldClient->setInteractiveHighlightMode(isActionTaken(InterfaceAction::ShowLabels));
     }
+    HangWatchdog::stage("client: updateCamera");
     updateCamera(dt);
 
+    HangWatchdog::stage("client: cinematic update");
     m_cinematicOverlay->update(dt);
+    HangWatchdog::stage("client: mainInterface update");
     m_mainInterface->update(dt);
+    HangWatchdog::stage("client: mixer update");
     m_mainMixer->update(dt, m_cinematicOverlay->muteSfx(), m_cinematicOverlay->muteMusic());
+    HangWatchdog::setFlags(worldClient && worldClient->inWorld(), !m_cinematicOverlay->completed());
+    HangWatchdog::stage("client: updateRunning tail");
     m_mainMixer->setSpeed(GlobalTimescale);
 
     bool inputActive = m_mainInterface->textInputActive();
