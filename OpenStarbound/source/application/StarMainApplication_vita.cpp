@@ -477,11 +477,23 @@ private:
       }
     };
 
-    // D-pad: arrow keys drive both UI navigation and the emote bindings.
-    emitButton(SCE_CTRL_UP, Key::Up, ControllerButton::DPadUp);
-    emitButton(SCE_CTRL_DOWN, Key::Down, ControllerButton::DPadDown);
-    emitButton(SCE_CTRL_LEFT, Key::Left, ControllerButton::DPadLeft);
-    emitButton(SCE_CTRL_RIGHT, Key::Right, ControllerButton::DPadRight);
+    // D-pad: movement (WASD) + arrows for UI + controller D-pad events.
+    auto emitDpad = [&](uint32_t mask, Key moveKey, Key arrowKey, ControllerButton controllerButton) {
+      if (pressed & mask) {
+        inputEvents.append(KeyDownEvent{moveKey, KeyMod::NoMod});
+        inputEvents.append(KeyDownEvent{arrowKey, KeyMod::NoMod});
+        inputEvents.append(ControllerButtonDownEvent{0, controllerButton});
+      }
+      if (released & mask) {
+        inputEvents.append(KeyUpEvent{moveKey});
+        inputEvents.append(KeyUpEvent{arrowKey});
+        inputEvents.append(ControllerButtonUpEvent{0, controllerButton});
+      }
+    };
+    emitDpad(SCE_CTRL_UP, Key::W, Key::Up, ControllerButton::DPadUp);
+    emitDpad(SCE_CTRL_DOWN, Key::S, Key::Down, ControllerButton::DPadDown);
+    emitDpad(SCE_CTRL_LEFT, Key::A, Key::Left, ControllerButton::DPadLeft);
+    emitDpad(SCE_CTRL_RIGHT, Key::D, Key::Right, ControllerButton::DPadRight);
 
     // Face buttons: jump, interact, tech action, shift.
     emitButton(SCE_CTRL_CROSS, Key::Space, ControllerButton::A);
