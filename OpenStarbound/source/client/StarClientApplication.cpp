@@ -313,15 +313,18 @@ void ClientApplication::renderInit(RendererPtr renderer) {
 
   renderer->setMultiTexturingEnabled(m_root->configuration()->get("useMultiTexturing").optBool().value(true));
 
+  Logger::info("Application: GUI context renderer initialization...");
   m_guiContext->renderInit(renderer);
 
   m_cinematicOverlay = make_shared<Cinematic>();
   m_errorScreen = make_shared<ErrorScreen>();
 
+  Logger::info("Application: title screen renderer initialization...");
   if (m_titleScreen)
     m_titleScreen->renderInit(renderer);
   if (m_worldPainter)
     m_worldPainter->renderInit(renderer);
+  Logger::info("Application: renderer initialization complete");
 
   #ifdef STAR_ENABLE_STEAM_INTEGRATION
   #ifdef STAR_SYSTEM_LINUX

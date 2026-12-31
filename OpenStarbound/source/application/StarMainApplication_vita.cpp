@@ -161,6 +161,7 @@ public:
       m_renderTicker.reset();
 
       bool quit = false;
+      bool firstFramePresented = false;
       while (true) {
         for (auto const& event : processEvents())
           m_application->processInput(event);
@@ -181,6 +182,11 @@ public:
 
         vglSwapBuffers(GL_FALSE);
         m_renderRate = m_renderTicker.tick();
+
+        if (!firstFramePresented) {
+          firstFramePresented = true;
+          Logger::info("Application: first frame presented");
+        }
 
         if (m_quitRequested) {
           Logger::info("Application: quit requested");
