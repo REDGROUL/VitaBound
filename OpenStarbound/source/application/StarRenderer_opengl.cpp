@@ -1106,6 +1106,12 @@ TextureGroupPtr OpenGlRenderer::createTextureGroup(TextureGroupSize textureSize,
   else // TextureGroupSize::Small
     atlasNumCells = 64;
 
+#ifdef STAR_SYSTEM_VITA
+  // Vita has very limited RAM/VRAM; keep texture atlases small to avoid OOM.
+  maxTextureSize = min(maxTextureSize, 1024);
+  atlasNumCells = min(atlasNumCells, 32u);
+#endif
+
   Logger::info("detected supported OpenGL texture size {}, using atlasNumCells {}", maxTextureSize, atlasNumCells);
 
   auto glTextureGroup = make_shared<GlTextureGroup>(atlasNumCells);
